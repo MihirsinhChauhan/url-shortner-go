@@ -1,18 +1,18 @@
 package main
 
-
 import (
-	"fmt"
-	"net/http"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"sync"
 )
 
 type Store struct {
-	mu   sync.RWMutex
-	urls map[string]string
+	mu    sync.RWMutex
+	urls  map[string]string
+	count map[string]int
 }
 
 func generateCode() string {
@@ -21,8 +21,12 @@ func generateCode() string {
 	return base64.URLEncoding.EncodeToString(b)[:8]
 }
 
-// var urls = make(map[string]string) 
-var store = &Store{mu: sync.RWMutex{}, urls: make(map[string]string)}
+// var urls = make(map[string]string)
+var store = &Store{
+	mu:    sync.RWMutex{},
+	urls:  make(map[string]string),
+	count: make(map[string]int),
+}
 
 func (s *Store) Save(short, long string) {
 	s.mu.Lock()
@@ -36,17 +40,26 @@ func (s *Store) Get(short string) (string, bool) {
 	s.mu.RUnlock()
 	return url, ok
 }
+
+func (s *Store) Increment(short string) {
+	s.mu.Lock()
+	s.count[short]++
+	s.mu.Unlock()
+}
+
 func shortenHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
 
-	var input struct{ URL string `json:"url"` }
+	var input struct {
+		URL string `json:"url"`
+	}
 	json.NewDecoder(r.Body).Decode(&input)
 
 	short := generateCode()
-    store.Save(short, input.URL)
+	store.Save(short, input.URL)
 	// urls[short] = input.URL  // race condition can happen here
 	resp := map[string]string{"short": "http://localhost:8080/" + short}
 	json.NewEncoder(w).Encode(resp)
@@ -58,6 +71,7 @@ func redirectHandler(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	go store.Increment(short) // ← LEAK: goroutine never stops if server shuts down but it is not a leak because it is a goroutine that is incrementing the count
 
 	long, ok := store.Get(short)
 	if !ok {
