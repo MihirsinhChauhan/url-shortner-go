@@ -114,6 +114,10 @@ func main() {
 	mux.HandleFunc("/stats/", statsHandler)
 	mux.HandleFunc("/", redirectHandler)
 
+	mux.HandleFunc("/dummy", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "Redirect target — safe for load testing!")
+	})
+	
 	srv := &http.Server{Addr: ":8080", Handler: mux}
 
 	stop := make(chan os.Signal, 1)
