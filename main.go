@@ -84,7 +84,7 @@ func redirectHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}(ctx, short)
 	// goroutine exits immediately when the request context is cancelled
-	
+
 	long, ok := store.Get(short)
 	if !ok {
 		http.NotFound(w, r)
@@ -94,10 +94,21 @@ func redirectHandler(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, long, http.StatusMovedPermanently)
 }
 
+func statsHandler(w http.ResponseWriter, r *http.Request) {
+	short := r.URL.Path[7:] // "/stats/"
+	if short == "" {
+		http.NotFound(w, r)
+		return
+	}
+	count := store.count[short]
+	fmt.Fprintf(w, "Visits: %d", count)
+}
+
 func main() {
 	http.HandleFunc("/", redirectHandler)
 
 	http.HandleFunc("/shorten", shortenHandler)
+	http.HandleFunc("/stats/", statsHandler)
 
 	fmt.Println("Server on :8080")
 	http.ListenAndServe(":8080", nil)
