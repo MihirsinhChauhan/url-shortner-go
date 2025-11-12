@@ -52,10 +52,24 @@ func shortenHandler(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(resp)
 }
 
+func redirectHandler(w http.ResponseWriter, r *http.Request) {
+	short := r.URL.Path[1:] // remove /
+	if short == "" {
+		http.NotFound(w, r)
+		return
+	}
+
+	long, ok := store.Get(short)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+
+	http.Redirect(w, r, long, http.StatusMovedPermanently)
+}
+
 func main() {
-	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, "Hello, Go!")
-	})
+	http.HandleFunc("/", redirectHandler)
 
 	http.HandleFunc("/shorten", shortenHandler)
 
