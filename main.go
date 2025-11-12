@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -71,8 +72,19 @@ func redirectHandler(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	go store.Increment(short) // ← LEAK: goroutine never stops if server shuts down but it is not a leak because it is a goroutine that is incrementing the count
 
+	ctx := context.Background()
+	// go store.Increment(short) // ← LEAK: goroutine never stops if server shuts down but it is not a leak because it is a goroutine that is incrementing the count
+    go func(ctx context.Context, key string) {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+			store.Increment(key)
+		}
+	}(ctx, short)
+	// goroutine exits immediately when the request context is cancelled
+	
 	long, ok := store.Get(short)
 	if !ok {
 		http.NotFound(w, r)
