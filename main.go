@@ -7,7 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"os/signal"
 	"sync"
+	"syscall"
+	"time"
 )
 
 type Store struct {
@@ -105,11 +109,26 @@ func statsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
-	http.HandleFunc("/", redirectHandler)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/shorten", shortenHandler)
+	mux.HandleFunc("/stats/", statsHandler)
+	mux.HandleFunc("/", redirectHandler)
 
-	http.HandleFunc("/shorten", shortenHandler)
-	http.HandleFunc("/stats/", statsHandler)
+	srv := &http.Server{Addr: ":8080", Handler: mux}
 
-	fmt.Println("Server on :8080")
-	http.ListenAndServe(":8080", nil)
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+
+	go func() {
+		fmt.Println("Server on :8080")
+		srv.ListenAndServe()
+	}()
+
+	<-stop
+	fmt.Println("Shutting down...")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	srv.Shutdown(ctx)
+	fmt.Println("Bye!")
 }

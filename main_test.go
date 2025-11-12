@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -134,6 +135,95 @@ func TestBasicFunctionality(t *testing.T) {
 
 	if response["short"] == "" {
 		t.Error("Expected 'short' field in response")
+	}
+}
+
+// TestShortenHandlerTableDriven provides coverage for multiple request variants.
+func TestShortenHandlerTableDriven(t *testing.T) {
+	tests := []struct {
+		name        string
+		method      string
+		body        string
+		contentType string
+		wantStatus  int
+		wantStored  string
+		wantShort   bool
+	}{
+		{
+			name:        "valid request",
+			method:      http.MethodPost,
+			body:        `{"url":"https://example.com/path"}`,
+			contentType: "application/json",
+			wantStatus:  http.StatusOK,
+			wantStored:  "https://example.com/path",
+			wantShort:   true,
+		},
+		{
+			name:        "wrong method",
+			method:      http.MethodGet,
+			body:        "",
+			contentType: "",
+			wantStatus:  http.StatusMethodNotAllowed,
+			wantStored:  "",
+			wantShort:   false,
+		},
+	}
+
+	for _, tc := range tests {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			store = &Store{
+				mu:    sync.RWMutex{},
+				urls:  make(map[string]string),
+				count: make(map[string]int),
+			}
+
+			var req *http.Request
+			if tc.body != "" {
+				req = httptest.NewRequest(tc.method, "/shorten", strings.NewReader(tc.body))
+			} else {
+				req = httptest.NewRequest(tc.method, "/shorten", nil)
+			}
+
+			if tc.contentType != "" {
+				req.Header.Set("Content-Type", tc.contentType)
+			}
+
+			rec := httptest.NewRecorder()
+			shortenHandler(rec, req)
+
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("expected status %d, got %d", tc.wantStatus, rec.Code)
+			}
+
+			if !tc.wantShort {
+				return
+			}
+
+			var resp map[string]string
+			if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+				t.Fatalf("failed decoding response: %v", err)
+			}
+
+			shortURL, ok := resp["short"]
+			if !ok || shortURL == "" {
+				t.Fatalf("expected short URL in response, got %v", resp)
+			}
+
+			if !strings.HasPrefix(shortURL, "http://localhost:8080/") {
+				t.Fatalf("unexpected short URL format: %s", shortURL)
+			}
+
+			code := strings.TrimPrefix(shortURL, "http://localhost:8080/")
+			gotURL, ok := store.Get(code)
+			if !ok {
+				t.Fatalf("expected code %q saved in store", code)
+			}
+
+			if gotURL != tc.wantStored {
+				t.Fatalf("expected stored URL %q, got %q", tc.wantStored, gotURL)
+			}
+		})
 	}
 }
 
