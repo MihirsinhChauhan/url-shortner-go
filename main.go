@@ -7,8 +7,13 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"sync"
 )
 
+type Store struct {
+	mu   sync.RWMutex
+	urls map[string]string
+}
 
 func generateCode() string {
 	b := make([]byte, 6)
@@ -16,6 +21,21 @@ func generateCode() string {
 	return base64.URLEncoding.EncodeToString(b)[:8]
 }
 
+// var urls = make(map[string]string) 
+var store = &Store{mu: sync.RWMutex{}, urls: make(map[string]string)}
+
+func (s *Store) Save(short, long string) {
+	s.mu.Lock()
+	s.urls[short] = long
+	s.mu.Unlock()
+}
+
+func (s *Store) Get(short string) (string, bool) {
+	s.mu.RLock()
+	url, ok := s.urls[short]
+	s.mu.RUnlock()
+	return url, ok
+}
 func shortenHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
@@ -26,6 +46,8 @@ func shortenHandler(w http.ResponseWriter, r *http.Request) {
 	json.NewDecoder(r.Body).Decode(&input)
 
 	short := generateCode()
+    store.Save(short, input.URL)
+	// urls[short] = input.URL  // race condition can happen here
 	resp := map[string]string{"short": "http://localhost:8080/" + short}
 	json.NewEncoder(w).Encode(resp)
 }
@@ -36,7 +58,7 @@ func main() {
 	})
 
 	http.HandleFunc("/shorten", shortenHandler)
-	
+
 	fmt.Println("Server on :8080")
 	http.ListenAndServe(":8080", nil)
 }
